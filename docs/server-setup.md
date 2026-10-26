@@ -170,6 +170,44 @@ sudo ufw status verbose
 | `01-clean-install` | после установки ОС и `apt upgrade`, до любой настройки (ПР № 5, раздел 3.4) |
 | `02-keys-configured` | создана учётная запись `devops`, вход по ключу, `~/.ssh/config` (ПР № 5, задание 1) |
 | `03-ssh-hardened` | применён `99-hardening.conf`, порт 2222, проброс 2222→2222 (ПР № 5, задание 2) |
+| `04-nginx-https` | Nginx, HTTPS с самоподписанным сертификатом, контент доставлен rsync (ПР № 6, задание 2) |
+
+## 8. Веб-сервер
+
+| Параметр | Значение |
+|---|---|
+| Пакет | `nginx` из репозитория Ubuntu (`sudo apt install -y nginx`), версия 1.24.0 |
+| Процессы | master — `root`, worker — `www-data` |
+| Конфигурация ресурса | `/etc/nginx/sites-available/devops-site`, ссылка в `/etc/nginx/sites-enabled/devops-site`; копия в репозитории — `configs/nginx/devops-site` |
+| Стандартный ресурс | отключён: удалена ссылка `/etc/nginx/sites-enabled/default` (файл в `sites-available` сохранён) |
+| Каталог ресурса | `/var/www/devops-site`, владелец `devops:devops`, каталог `755`, файлы `644` |
+| Журналы | `/var/log/nginx/devops-site.access.log`, `/var/log/nginx/devops-site.error.log` |
+| Сертификат | `/etc/ssl/certs/devops.crt`, `root:root`, `644`, самоподписанный, SAN `DNS:devops.local`, RSA 2048, срок 365 дней |
+| Закрытый ключ | `/etc/ssl/private/devops.key`, `root:root`, `600` (читает только master-процесс) |
+| Протоколы | TLSv1.2, TLSv1.3; HTTP (80) → 301 на HTTPS (443); HSTS не используется |
+| Доставка содержимого | `scripts/deploy.sh` (rsync `--delete --chmod=D755,F644`, одно SSH-соединение) |
+
+Восстановление **[VM]**:
+
+```bash
+sudo apt update && sudo apt install -y nginx rsync
+sudo mkdir -p /var/www/devops-site
+sudo chown -R devops:devops /var/www/devops-site
+sudo openssl req -x509 -nodes -days 365 -newkey rsa:2048 \
+  -keyout /etc/ssl/private/devops.key \
+  -out /etc/ssl/certs/devops.crt \
+  -subj "/CN=devops.local" \
+  -addext "subjectAltName=DNS:devops.local"
+sudo chmod 600 /etc/ssl/private/devops.key
+# конфигурация — содержимое configs/nginx/devops-site из репозитория
+sudo cp ~/devops-course-2026/configs/nginx/devops-site /etc/nginx/sites-available/devops-site
+sudo ln -s /etc/nginx/sites-available/devops-site /etc/nginx/sites-enabled/
+sudo rm /etc/nginx/sites-enabled/default
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+**[Хост, WSL]**: `scp devops:/etc/ssl/certs/devops.crt ~/devops.crt`, затем `scripts/deploy.sh`.
+Если сертификат перевыпущен, `~/devops.crt` на хосте нужно скопировать заново.
 
 ## Проверка
 
