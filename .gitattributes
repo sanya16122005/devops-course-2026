@@ -1,0 +1,9 @@
+# Файлы, которые копируются на сервер Linux, всегда хранятся с LF
+*.sh               text eol=lf
+scripts/**         text eol=lf
+site/**            text eol=lf
+app/**             text eol=lf
+configs/**         text eol=lf
+docs/**            text eol=lf
+.gitignore         text eol=lf
+.gitattributes     text eol=lf
