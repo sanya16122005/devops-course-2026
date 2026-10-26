@@ -50,5 +50,13 @@ KEY_MODE="$(sudo stat -c '%a' "$KEY" 2>/dev/null || echo 'нет файла')"
 check "Нет файлов с записью для всех; права ключа 600" "файлов o+w: 0; ключ: 600" \
       "файлов o+w: ${WW_COUNT}; ключ: ${KEY_MODE}"
 
+echo "[5] Контейнеризация"
+check "Служба docker активна" "active" "$(systemctl is-active docker 2>/dev/null)"
+DB_HEALTH="$(docker inspect -f '{{.State.Health.Status}}' app-db-1 2>/dev/null)"
+check "Контейнер СУБД в состоянии healthy" "healthy" "${DB_HEALTH:-нет контейнера}"
+EXPOSED="$(ss -tln | awk 'NR>1 {print $4}' | grep -E ':(5000|5432)$' | grep -v '^127\.0\.0\.1:' | sort -u | paste -sd ' ' -)"
+check "Порты 5000 и 5432 только на 127.0.0.1" "" "$EXPOSED"
+check "Права файла ~/app/.env равны 600" "600" "$(stat -c '%a' "$HOME/app/.env" 2>/dev/null || echo 'нет файла')"
+
 echo "Пройдено: $PASS, не пройдено: $FAIL"
 [[ $FAIL -eq 0 ]] && exit 0 || exit 1
