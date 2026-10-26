@@ -171,6 +171,7 @@ sudo ufw status verbose
 | `02-keys-configured` | создана учётная запись `devops`, вход по ключу, `~/.ssh/config` (ПР № 5, задание 1) |
 | `03-ssh-hardened` | применён `99-hardening.conf`, порт 2222, проброс 2222→2222 (ПР № 5, задание 2) |
 | `04-nginx-https` | Nginx, HTTPS с самоподписанным сертификатом, контент доставлен rsync (ПР № 6, задание 2) |
+| `05-docker-compose` | Docker Engine, проект `~/app` (приложение + PostgreSQL) запущен (ПР № 7, задание 2) |
 
 ## 8. Веб-сервер
 
@@ -208,6 +209,49 @@ sudo nginx -t && sudo systemctl reload nginx
 
 **[Хост, WSL]**: `scp devops:/etc/ssl/certs/devops.crt ~/devops.crt`, затем `scripts/deploy.sh`.
 Если сертификат перевыпущен, `~/devops.crt` на хосте нужно скопировать заново.
+
+## 9. Контейнеризация
+
+| Параметр | Значение |
+|---|---|
+| Docker Engine | из официального репозитория `download.docker.com` (пакеты `docker-ce`, `docker-ce-cli`, `containerd.io`, `docker-buildx-plugin`, `docker-compose-plugin`); пакет `docker.io` не используется; версия — `docker version --format '{{.Server.Version}}'` (не ниже 28.0) |
+| Группа `docker` | только `devops` (у него есть `sudo`; участник группы `docker` фактически равен root) |
+| Проект на сервере | `~/app` = `/home/devops/app` (доставляется из `app/` репозитория: `rsync -avz --delete --exclude=.env app/ devops:app/`) |
+| Имя проекта Compose | `app` → контейнеры `app-db-1`, `app-app-1`, сеть `app_backend`, том `app_db_data` |
+| Файл секретов | `/home/devops/app/.env`, владелец `devops`, права `600`, создаётся только на сервере из `.env.example`, в Git не попадает (`.gitignore`, `.dockerignore`) |
+| Образы | `devops-app:1.0` (сборка из `app/Dockerfile`, база `python:3.12-slim`, пользователь `app`), `postgres:16-alpine` |
+| Публикуемые порты | `127.0.0.1:5000 → app:5000`; порт СУБД `5432` не публикуется |
+| Тома | `app_db_data` → `/var/lib/postgresql/data` |
+| Перезапуск | `restart: unless-stopped` у обоих сервисов |
+| Обратный прокси | `location /app/ { proxy_pass http://127.0.0.1:5000/; ... }` в HTTPS-блоке `devops-site` (заголовки Host, X-Real-IP, X-Forwarded-For, X-Forwarded-Proto) |
+
+Восстановление **[VM]**:
+
+```bash
+# 1. Docker Engine (docs.docker.com/engine/install/ubuntu)
+for pkg in docker.io docker-doc docker-compose docker-compose-v2 podman-docker containerd runc; do sudo apt-get remove -y $pkg; done
+sudo apt-get update && sudo apt-get install -y ca-certificates curl
+sudo install -m 0755 -d /etc/apt/keyrings
+sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+sudo chmod a+r /etc/apt/keyrings/docker.asc
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo "$VERSION_CODENAME") stable" | sudo tee /etc/apt/sources.list.d/docker.list >/dev/null
+sudo apt-get update
+sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+sudo usermod -aG docker devops       # затем выйти и зайти заново
+docker run --rm hello-world
+
+# 2. Проект ([Хост, WSL] из корня репозитория: rsync -avz --delete --exclude=.env app/ devops:app/)
+cd ~/app
+cp .env.example .env && chmod 600 .env
+sed -i "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(openssl rand -hex 16)/" .env
+docker compose up -d --build
+docker compose ps                    # db (healthy), app Up
+
+# 3. Обратный прокси: конфигурация configs/nginx/devops-site уже содержит location /app/
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+Проверка **[Хост]**: `curl --cacert ~/devops.crt https://devops.local/app/` → `Hello from Docker, Sterligov! Visits: N`.
 
 ## Проверка
 
