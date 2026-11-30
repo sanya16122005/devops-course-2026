@@ -10,11 +10,13 @@
     tag: "{{ app_tag }}"
     source: pull
     state: present
+    timeout: 180
 - name: Run application container
   community.docker.docker_container:
     name: "{{ app_container_name }}"
     image: "{{ app_image }}:{{ app_tag }}"
     state: started
+    timeout: 180
     restart_policy: unless-stopped
     published_ports:
       - "127.0.0.1:{{ app_host_port }}:{{ app_internal_port }}"

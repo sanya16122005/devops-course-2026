@@ -20,7 +20,8 @@
     - name: Assert container is running
       ansible.builtin.assert:
         that:
-          - container_info.container.State.Running
+          - container_info.exists and container_info.container.State.Running
+        fail_msg: 'Контейнер приложения отсутствует или остановлен'
     - name: Check direct application health
       ansible.builtin.uri:
         url: "http://127.0.0.1:{{ app_host_port }}/health"
